@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# shellcheck shell=bash
+#
+# commit-msg: rejects Co-authored-by trailers and enforces Conventional Commits
+# (https://www.conventionalcommits.org) on the subject line:
+#   <type>[optional scope][!]: <description>     e.g. ci(IGE-70): pin actions
+#
+# This repo never attributes co-authorship on commits, including when an AI
+# tool's default instructions add the trailer. The hook rejects the trailer
+# rather than stripping it, so a tool that keeps adding it fails every time.
+#
+# Activate once per clone:  git config core.hooksPath .githooks
+# Skip for one commit:      git commit --no-verify
+
+set -euo pipefail
+
+msg_file="$1"
+
+if grep -qiE '^Co-authored-by:' "$msg_file"; then
+  echo "❌ The commit message has a Co-authored-by trailer. This repo never"
+  echo "   attributes co-authorship on commits. Remove these lines and commit again:"
+  grep -inE '^Co-authored-by:' "$msg_file" | sed 's/^/   /'
+  exit 1
+fi
+
+# Git runs this hook before it strips comments and leading blank lines, so
+# strip them the same way (honouring core.commentChar) to find the real subject.
+subject=$(git stripspace --strip-comments <"$msg_file" | sed -n 1p)
+
+# Git writes the subject of a merge commit itself. fixup!, squash! and amend!
+# subjects come from `git commit --fixup` and disappear in
+# `git rebase --autosquash`, so they never reach main.
+exempt='^(Merge |(fixup|squash|amend)! )'
+pattern='^(feat|fix|docs|chore|refactor|test|style|build|ci|perf)(\([A-Za-z0-9_./-]+\))?!?: .+'
+
+if [[ ! "$subject" =~ $exempt && ! "$subject" =~ $pattern ]]; then
+  echo "❌ The subject line doesn't follow Conventional Commits."
+  echo "   Expected: <type>[optional scope][!]: <description>"
+  echo "   Types:    feat, fix, docs, chore, refactor, test, style, build, ci, perf"
+  echo "   Got:      $subject"
+  exit 1
+fi

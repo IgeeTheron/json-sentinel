@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# shellcheck shell=bash
+#
+# pre-commit: checks that git will sign the commit, then runs CI's format and
+# analysis checks so a failure shows up here instead of on the pull request.
+#
+# Activate once per clone:  git config core.hooksPath .githooks
+# Skip for one commit:      git commit --no-verify
+
+set -euo pipefail
+
+# Git exports these to hooks. Left set, they redirect any git call a tool makes
+# for its own checkout to this repository instead (flutter/flutter#187150).
+# GIT_SSH_COMMAND and the other GIT_* variables stay, because a caller may need them.
+unset -v GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY \
+  GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_QUARANTINE_PATH GIT_COMMON_DIR
+
+# Every commit must be signed. The commit doesn't exist yet, so check that git
+# is set up to sign it. --type=bool accepts every spelling git does (yes, on, 1).
+commit_sign=$(git config --type=bool --get commit.gpgsign 2>/dev/null || echo false)
+if [[ "$commit_sign" != "true" ]]; then
+  echo "❌ commit.gpgsign is not enabled. Every commit in this repo must be signed:"
+  echo "     git config commit.gpgsign true"
+  exit 1
+fi
+
+sign_format=$(git config --get gpg.format 2>/dev/null || echo openpgp)
+
+# OpenPGP and X.509 fall back to the committer's identity when user.signingkey
+# is unset. SSH has no such fallback unless gpg.ssh.defaultKeyCommand is set.
+if [[ "$sign_format" == "ssh" ]] &&
+  [[ -z "$(git config --get user.signingkey 2>/dev/null || true)" ]] &&
+  [[ -z "$(git config --get gpg.ssh.defaultKeyCommand 2>/dev/null || true)" ]]; then
+  echo "❌ gpg.format is ssh, but neither user.signingkey nor gpg.ssh.defaultKeyCommand is set:"
+  echo "     git config user.signingkey <path to an SSH public key, or key::<public key>>"
+  exit 1
+fi
+
+# Each format has its own program setting. gpg.program is a legacy alias for
+# gpg.openpgp.program only, so it must not apply to x509 or ssh.
+case "$sign_format" in
+  ssh)  sign_program=$(git config --get gpg.ssh.program 2>/dev/null || echo ssh-keygen) ;;
+  x509) sign_program=$(git config --get gpg.x509.program 2>/dev/null || echo gpgsm) ;;
+  *)    sign_program=$(git config --get gpg.openpgp.program 2>/dev/null || git config --get gpg.program 2>/dev/null || echo gpg) ;;
+esac
+if ! command -v "$sign_program" >/dev/null 2>&1; then
+  echo "❌ Signing program '$sign_program' (gpg.format=$sign_format) is not on PATH."
+  exit 1
+fi
+
+# GUI git clients can run hooks with a shorter PATH than your terminal has.
+if ! command -v dart >/dev/null 2>&1; then
+  echo "❌ 'dart' is not on PATH. A GUI git client may not inherit your shell's PATH;"
+  echo "   commit from a terminal, or give the client the same PATH."
+  exit 1
+fi
+
+echo "🔍 pre-commit: dart format, dart analyze"
+
+# --output=none reports without rewriting files, so nothing unstaged appears mid-commit.
+if ! dart format --output=none --set-exit-if-changed .; then
+  echo "❌ dart format found unformatted files. Run 'dart format .', stage the result and commit again."
+  exit 1
+fi
+
+if ! dart analyze --fatal-infos --fatal-warnings; then
+  echo "❌ dart analyze found issues. Fix them and commit again."
+  exit 1
+fi
+
+echo "✅ pre-commit checks passed"

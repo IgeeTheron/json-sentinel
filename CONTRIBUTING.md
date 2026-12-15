@@ -22,6 +22,20 @@ bash scripts/publish.sh --dry-run    # pre-flight publish check
 
 All four commands must pass before opening a PR. The CI pipeline runs the same steps.
 
+## Git hooks
+
+The repository has git hooks in `.githooks/`. Enable them once per clone:
+
+```bash
+git config core.hooksPath .githooks
+```
+
+- `pre-commit` checks that git will sign the commit, then runs `dart format` and `dart analyze` as CI does.
+- `commit-msg` requires a [Conventional Commits](https://www.conventionalcommits.org) subject, such as `fix(IGE-42): reject NaN for int fields`, and rejects `Co-authored-by` trailers.
+- `pre-push` runs the shell script tests and `dart test`.
+
+Every commit must be signed, with GPG or an SSH key (`git config gpg.format ssh`). To skip the hooks for one commit or push, pass `--no-verify`.
+
 ## Code standards
 
 - **Line length:** 150 characters
