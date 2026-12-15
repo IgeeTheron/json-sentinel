@@ -435,6 +435,8 @@ echo ""
 echo "▶ .githooks/pre-push"
 
 PRE_PUSH="$ROOT/.githooks/pre-push"
+# Timeout for the interrupt cases, unique to this run (see the watcher check below).
+WATCH_SECS=$((100000 + $$))
 
 hook_expect "blocks when dart is not on PATH" fail "'dart' is not on PATH" PATH="$NO_DART_PATH" bash "$PRE_PUSH"
 hook_expect "blocks on a script test failure" fail 'test_scripts.sh found failures' \
@@ -454,7 +456,7 @@ fi
 # Run the hook in the background, signal it mid-run, then check its test child died.
 # exec makes $! the hook itself, whatever forks this bash version skips.
 rm -f "$HOOK_TMP/sleep.pid"
-(cd "$HOOK_TMP/repo" && exec env PRE_PUSH_TIMEOUT=297 FAKE_TEST_SLEEP=60 FAKE_SLEEP_PID_FILE="$HOOK_TMP/sleep.pid" PATH="$FAKE_PATH" \
+(cd "$HOOK_TMP/repo" && exec env PRE_PUSH_TIMEOUT="$WATCH_SECS" FAKE_TEST_SLEEP=60 FAKE_SLEEP_PID_FILE="$HOOK_TMP/sleep.pid" PATH="$FAKE_PATH" \
   bash "$PRE_PUSH" >/dev/null 2>&1) &
 hook_pid=$!
 for _ in $(seq 50); do [[ -s "$HOOK_TMP/sleep.pid" ]] && break; sleep 0.1; done
@@ -472,7 +474,7 @@ fi
 # A signal the moment the test run starts still kills the run's children.
 rm -f "$HOOK_TMP/sleep.pid"
 hook_expect "a signal at test-run startup exits the push" fail '' \
-  PRE_PUSH_TIMEOUT=297 FAKE_TEST_SLEEP=60 FAKE_TEST_SIGNAL_PARENT=1 FAKE_SLEEP_PID_FILE="$HOOK_TMP/sleep.pid" \
+  PRE_PUSH_TIMEOUT="$WATCH_SECS" FAKE_TEST_SLEEP=60 FAKE_TEST_SIGNAL_PARENT=1 FAKE_SLEEP_PID_FILE="$HOOK_TMP/sleep.pid" \
   PATH="$FAKE_PATH" bash "$PRE_PUSH"
 sleep_pid=$(cat "$HOOK_TMP/sleep.pid" 2>/dev/null || true)
 if [[ -n $sleep_pid ]] && kill -0 "$sleep_pid" 2>/dev/null; then
@@ -481,13 +483,13 @@ if [[ -n $sleep_pid ]] && kill -0 "$sleep_pid" 2>/dev/null; then
 else
   ok "a signal at test-run startup kills the run's children"
 fi
-# Both interrupt cases ran with a 297s timeout, so their watchers run
-# `sleep 297`. Anchor the pattern so it can't match another command line that
-# merely contains the text.
+# Both interrupt cases ran with WATCH_SECS as the timeout, so their watchers
+# run `sleep $WATCH_SECS`. The number is unique to this run, so the anchored
+# pattern can't match another run's watcher or an unrelated process.
 # A killed process can take a moment to disappear, so allow up to 2s.
-for _ in $(seq 20); do pgrep -f '^sleep 297$' >/dev/null 2>&1 || break; sleep 0.1; done
-if pgrep -f '^sleep 297$' >/dev/null 2>&1; then
-  pkill -f '^sleep 297$' || true
+for _ in $(seq 20); do pgrep -f "^sleep $WATCH_SECS\$" >/dev/null 2>&1 || break; sleep 0.1; done
+if pgrep -f "^sleep $WATCH_SECS\$" >/dev/null 2>&1; then
+  pkill -f "^sleep $WATCH_SECS\$" || true
   fail "an interrupted push kills the timeout watcher too"
 else
   ok "an interrupted push kills the timeout watcher too"
