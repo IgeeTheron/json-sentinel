@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# shellcheck shell=bash
+#
+# commit-msg: rejects Co-authored-by trailers and enforces Conventional Commits
+# (https://www.conventionalcommits.org) on the subject line:
+#   <type>[optional scope][!]: <description>     e.g. ci(IGE-70): pin actions
+#
+# This repo never attributes co-authorship on commits, including when an AI
+# tool's default instructions add the trailer. The hook rejects the trailer
+# rather than stripping it, so a tool that keeps adding it fails every time.
+#
+# Activate once per clone:  git config core.hooksPath .githooks
+# Skip for one commit:      git commit --no-verify
+
+set -euo pipefail
+
+msg_file="$1"
+
+# Git also parses a trailer with spaces before the colon.
+if grep -qiE '^Co-authored-by[[:space:]]*:' "$msg_file"; then
+  echo "❌ The commit message has a Co-authored-by trailer. This repo never"
+  echo "   attributes co-authorship on commits. Remove these lines and commit again:"
+  grep -inE '^Co-authored-by[[:space:]]*:' "$msg_file" | sed 's/^/   /'
+  exit 1
+fi
+
+# Git runs this hook before it cleans up the message, so clean it the way
+# git will to check the subject git stores. Only strip removes comments in
+# every case; scissors keeps them, like whitespace, and only cuts below the
+# scissors line. With commit.cleanup unset, git strips comments only when an
+# editor was used; it runs hooks with GIT_EDITOR=: when none was. A --cleanup
+# flag can't be seen from here.
+case "$(git config --get commit.cleanup 2>/dev/null || echo default)" in
+  verbatim | whitespace | scissors) strip_comments=false ;;
+  strip) strip_comments=true ;;
+  *) if [[ "${GIT_EDITOR:-}" == ":" ]]; then strip_comments=false; else strip_comments=true; fi ;;
+esac
+if [[ "$strip_comments" == "true" ]]; then
+  subject=$(git stripspace --strip-comments <"$msg_file" | sed -n 1p)
+else
+  subject=$(git stripspace <"$msg_file" | sed -n 1p)
+fi
+
+# Git writes the subject of a merge commit itself. fixup!, squash! and amend!
+# subjects come from `git commit --fixup` and disappear in
+# `git rebase --autosquash`, so they never reach main.
+exempt='^(Merge |(fixup|squash|amend)! )'
+pattern='^(feat|fix|docs|chore|refactor|test|style|build|ci|perf)(\([A-Za-z0-9_./-]+\))?!?: .+'
+
+if [[ ! "$subject" =~ $exempt && ! "$subject" =~ $pattern ]]; then
+  echo "❌ The subject line doesn't follow Conventional Commits."
+  echo "   Expected: <type>[optional scope][!]: <description>"
+  echo "   Types:    feat, fix, docs, chore, refactor, test, style, build, ci, perf"
+  echo "   Got:      $subject"
+  exit 1
+fi

@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Minimum Dart SDK raised to 3.11.0 (`sdk: ^3.11.0`). Projects on Dart 3.0–3.10 continue to resolve 0.4.x.
+- CI actions upgraded to their Node 24 releases and pinned to commit SHAs; the `test` dev dependency bumped to ^1.34.0; CI now also tests the minimum SDK; Dependabot added.
+
 ## [0.4.0] - 2026-06-03
 
 ### Added

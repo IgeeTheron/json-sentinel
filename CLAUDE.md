@@ -18,6 +18,7 @@ dart fix --apply .                                    # apply automated fixes
 bash scripts/publish.sh --dry-run                    # pub.dev pre-flight (safe — no publish)
 bash scripts/publish.sh --force                      # publish locally (CI uses OIDC — see publish.yml)
 bash scripts/test_scripts.sh                         # run shell script test suite
+git config core.hooksPath .githooks                  # once per clone: enable the commit and push hooks
 dart run example/json_sentinel_example.dart           # run the example
 dart doc --dry-run                                    # verify all /// comments parse with 0 warnings/errors
 dart doc --output doc/api                             # generate API docs locally (output gitignored)
@@ -56,6 +57,7 @@ Pure Dart package, zero runtime dependencies. Four source files under `lib/src/`
 ## Code Style
 
 - Line length: **150 characters** (`formatter: page_width: 150` in `analysis_options.yaml`)
+- **Minimum SDK is Dart 3.11** (`sdk: ^3.11.0`), so `dart format` uses the tall style. `formatter: trailing_commas: preserve` keeps hand-written trailing commas as split points, consistent with `require_trailing_commas`.
 - **Package imports only** — `always_use_package_imports` is enforced; use `package:json_sentinel/...` not relative paths
 - Trailing commas required on multi-line parameter lists (`require_trailing_commas`)
 - **`// region Name` / `// endregion`** blocks are the project-wide structural convention — used in all `test/src/` files and in `example/json_sentinel_example.dart`
@@ -69,9 +71,27 @@ Pure Dart package, zero runtime dependencies. Four source files under `lib/src/`
 
 Three GitHub Actions workflows in `.github/workflows/`:
 
-- **`ci.yml`** — runs on every PR and push to `main`. Steps in order: format check → analyze → `dart doc --dry-run` → tests with coverage collection → Codecov upload → `dart pub publish --dry-run`. Failing tests appear as inline annotations in the PR diff (`--reporter=github`). `dart pub publish --dry-run` exits 65 on any warning — zero warnings is enforced.
-- **`publish.yml`** — triggered by a `v[0-9]+.[0-9]+.[0-9]+` tag: runs a lighter CI job (format + analyze + test, no coverage or doc steps), then publishes via the official `dart-lang/setup-dart/.github/workflows/publish.yml@v1` reusable workflow using OIDC (no long-lived secret). Requires one-time setup on `pub.dev/packages/json_sentinel/admin` — enable automated publishing, set repo to `IgeeTheron/json-sentinel`, tag pattern `v{{version}}`.
+- **`ci.yml`** — runs on every PR and push to `main`. Two jobs:
+  - `ci`, on Dart `stable`. Steps in order: format check → analyze → `dart doc --dry-run` → tests with coverage (`dart test --coverage-path=coverage/lcov.info`, which writes LCOV directly) → Codecov upload → `dart pub publish --dry-run`. Failing tests appear as inline annotations in the PR diff (`--reporter=github`). `dart pub publish --dry-run` exits 65 on any warning, so zero warnings is enforced.
+  - `sdk-floor`, which runs analyze and the tests on Dart 3.11.0, the declared minimum SDK. If you raise the SDK floor in `pubspec.yaml`, update this job's `sdk:` to match.
+- **`publish.yml`** — triggered by a `v[0-9]+.[0-9]+.[0-9]+` tag: runs a lighter CI job (format + analyze + test; no coverage, doc steps or pub cache, so a release never restores files another run wrote), then publishes via the official `dart-lang/setup-dart/.github/workflows/publish.yml@v1` reusable workflow using OIDC (no long-lived secret). Requires one-time setup on `pub.dev/packages/json_sentinel/admin` — enable automated publishing, set repo to `IgeeTheron/json-sentinel`, tag pattern `v{{version}}`.
 - **`docs.yml`** — runs on push to `main` and `workflow_dispatch`. Generates the API reference via `dart doc --output doc/api` and deploys to GitHub Pages at `https://igeetheron.github.io/json-sentinel/`. Never cancels in-progress deployments (`cancel-in-progress: false`). The `doc/` output directory is gitignored.
+
+Conventions shared by all workflows:
+
+- **Action pinning.** Every third-party `uses:` names a full commit SHA followed by a `# vX.Y.Z` comment. The one exception is the reusable `dart-lang/setup-dart/.github/workflows/publish.yml@v1`, which stays on its tag. To bump an action by hand, resolve the tag to its commit (dereference annotated tags) and update the comment too.
+- **Hardening.** Every workflow sets a top-level `permissions` block (`publish.yml` denies all and grants per job). Every `actions/checkout` sets `persist-credentials: false`, and every job that runs steps sets `timeout-minutes`.
+- **Dependabot.** `.github/dependabot.yml` checks `github-actions` and `pub` monthly with a 7-day cooldown, and groups all action updates into one PR. The repo doesn't commit `pubspec.lock`, so pub uses `increase-if-necessary` and opens a PR only when a release needs a wider constraint, such as a new major.
+
+## Commits
+
+The hooks in `.githooks/` enforce these rules once enabled with `git config core.hooksPath .githooks`. `scripts/test_scripts.sh` tests the hooks.
+
+- Write the subject as a Conventional Commit: `<type>[optional scope][!]: <description>`, where the type is `feat`, `fix`, `docs`, `chore`, `refactor`, `test`, `style`, `build`, `ci` or `perf`. Use the Linear ticket as the scope, as in `ci(IGE-70): pin actions to commit SHAs`. `commit-msg` rejects any other subject, including `Revert "…"`.
+- Never add a `Co-authored-by` trailer, including one your tool's default instructions ask for. `commit-msg` rejects it.
+- Sign every commit (GPG, X.509 or SSH). `pre-commit` checks the signing setup, then runs `dart format --output=none --set-exit-if-changed .` and `dart analyze --fatal-infos --fatal-warnings`.
+- `pre-push` runs `bash scripts/test_scripts.sh` and `dart test`, and kills the test run after 300 seconds.
+- Prefer a new commit to amending a pushed or reviewed one. Never force-push without explicit approval.
 
 ## Changelog
 

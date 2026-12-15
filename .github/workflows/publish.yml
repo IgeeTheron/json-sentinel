@@ -5,26 +5,31 @@ on:
     tags:
       - 'v[0-9]+.[0-9]+.[0-9]+'
 
+# Never run two releases of the same tag at once, and never cancel one mid-publish.
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
+
+# Deny by default; each job grants only what it needs.
+permissions: {}
+
 jobs:
   ci:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: dart-lang/setup-dart@v1
+      - uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2
         with:
           sdk: stable
 
-      - name: Cache pub dependencies
-        uses: actions/cache@v4
-        with:
-          path: ~/.pub-cache
-          key: ${{ runner.os }}-pub-${{ hashFiles('pubspec.yaml') }}
-          restore-keys: ${{ runner.os }}-pub-
-
+      # No pub cache here: a release must not restore files another run could have written.
       - run: dart pub get
 
       - name: Verify formatting

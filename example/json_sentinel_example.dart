@@ -700,10 +700,10 @@ class UserRecord {
   UserRecord({required this.id, required this.name, required this.role});
 
   factory UserRecord.fromValidJson(Map<String, dynamic> json) => UserRecord(
-        id: json['id'] as int,
-        name: json['name'] as String,
-        role: json['role'] as String,
-      );
+    id: json['id'] as int,
+    name: json['name'] as String,
+    role: json['role'] as String,
+  );
 
   // Full-or-nothing: returns null when any item in [raw] fails validation.
   // Use when the caller must abort entirely if the list is partially invalid.

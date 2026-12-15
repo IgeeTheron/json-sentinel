@@ -2,6 +2,7 @@ include: package:lints/recommended.yaml
 
 formatter:
   page_width: 150
+  trailing_commas: preserve
 
 linter:
   rules:

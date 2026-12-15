@@ -122,13 +122,12 @@ class JsonSentinel {
     bool verbose = false,
     Set<String>? redactKeys,
     String redactionPlaceholder = '[REDACTED]',
-  }) =>
-      configure(
-        (String _, {Object? error, StackTrace? stackTrace, Map<String, Object?>? extras, bool? escalate}) {},
-        verbose: verbose,
-        redactKeys: redactKeys,
-        redactionPlaceholder: redactionPlaceholder,
-      );
+  }) => configure(
+    (String _, {Object? error, StackTrace? stackTrace, Map<String, Object?>? extras, bool? escalate}) {},
+    verbose: verbose,
+    redactKeys: redactKeys,
+    redactionPlaceholder: redactionPlaceholder,
+  );
 
   /// Validates [json] against [expectedTypes] and returns a [JsonValidationResult].
   ///

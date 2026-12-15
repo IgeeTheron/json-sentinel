@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# shellcheck shell=bash
+#
+# pre-push: runs the slower checks that pre-commit leaves out, the shell
+# script tests and the Dart test suite, once per push.
+#
+# Activate once per clone:  git config core.hooksPath .githooks
+# Skip for one push:        git push --no-verify
+
+set -euo pipefail
+
+# See pre-commit for why these are unset (flutter/flutter#187150).
+unset -v GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY \
+  GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_QUARANTINE_PATH GIT_COMMON_DIR
+
+if ! command -v dart >/dev/null 2>&1; then
+  echo "❌ 'dart' is not on PATH. A GUI git client may not inherit your shell's PATH;"
+  echo "   push from a terminal, or give the client the same PATH."
+  exit 1
+fi
+
+# The test suite normally takes seconds. PRE_PUSH_TIMEOUT exists for the hook's own tests.
+timeout_secs="${PRE_PUSH_TIMEOUT:-300}"
+
+# `dart test --timeout` only times out single tests. It can't stop a test
+# runner that hangs or a test process that exits mid-run. Run the command in
+# its own process group (set -m) and kill the whole group when time runs out,
+# since killing only the top process leaves its children running.
+set -m
+
+# Ctrl-C reaches only the foreground group (git push and this hook), not the
+# test or watcher groups, so kill every group this hook has started before
+# exiting. Ask bash for its jobs rather than reading the PID variables: a
+# signal can arrive after a launch but before its PID is assigned.
+fired=""
+on_interrupt() {
+  local pid
+  for pid in $(jobs -p); do kill -KILL -- "-$pid" 2>/dev/null || true; done
+  if [[ -n "$fired" ]]; then rm -f "$fired"; fi
+  exit 130
+}
+
+run_with_timeout() {
+  local secs=$1
+  shift
+  # Installed before either launch, so an interrupt during startup is handled too.
+  trap on_interrupt INT TERM
+  fired=$(mktemp -u)
+  "$@" &
+  local cmd_pid=$!
+  # The watcher's output goes nowhere, so it can never hold git push's output open.
+  (
+    sleep "$secs"
+    : >"$fired"
+    kill -TERM -- "-$cmd_pid" 2>/dev/null
+    sleep 5
+    kill -KILL -- "-$cmd_pid" 2>/dev/null
+  ) >/dev/null 2>&1 &
+  local watcher_pid=$!
+  local status=0
+  wait "$cmd_pid" 2>/dev/null || status=$?
+  if [[ -f "$fired" ]]; then
+    # The timeout fired: let the watcher finish escalating to SIGKILL.
+    wait "$watcher_pid" 2>/dev/null || true
+  else
+    # Kill the watcher's group, not only its PID, or its sleep outlives the hook.
+    kill -- "-$watcher_pid" 2>/dev/null || true
+    wait "$watcher_pid" 2>/dev/null || true
+  fi
+  trap - INT TERM
+  rm -f "$fired"
+  return "$status"
+}
+
+echo "🔍 pre-push: script tests, dart test"
+
+if ! bash scripts/test_scripts.sh; then
+  echo "❌ scripts/test_scripts.sh found failures. Fix them and push again."
+  exit 1
+fi
+
+if ! run_with_timeout "$timeout_secs" dart test; then
+  echo "❌ dart test failed, or was stopped after ${timeout_secs}s. Fix it and push again."
+  exit 1
+fi
+
+echo "✅ pre-push checks passed"
