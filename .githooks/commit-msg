@@ -25,12 +25,14 @@ if grep -qiE '^Co-authored-by[[:space:]]*:' "$msg_file"; then
 fi
 
 # Git runs this hook before it cleans up the message, so clean it the way
-# git will to check the subject git stores. With commit.cleanup unset, git
-# strips comments only when an editor was used; it runs hooks with
-# GIT_EDITOR=: when none was. A --cleanup flag can't be seen from here.
+# git will to check the subject git stores. Only strip removes comments in
+# every case; scissors keeps them, like whitespace, and only cuts below the
+# scissors line. With commit.cleanup unset, git strips comments only when an
+# editor was used; it runs hooks with GIT_EDITOR=: when none was. A --cleanup
+# flag can't be seen from here.
 case "$(git config --get commit.cleanup 2>/dev/null || echo default)" in
-  verbatim | whitespace) strip_comments=false ;;
-  strip | scissors) strip_comments=true ;;
+  verbatim | whitespace | scissors) strip_comments=false ;;
+  strip) strip_comments=true ;;
   *) if [[ "${GIT_EDITOR:-}" == ":" ]]; then strip_comments=false; else strip_comments=true; fi ;;
 esac
 if [[ "$strip_comments" == "true" ]]; then

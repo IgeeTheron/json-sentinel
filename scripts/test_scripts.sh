@@ -280,6 +280,14 @@ case "${1:-}" in
   analyze) exit "${FAKE_ANALYZE_EXIT:-0}" ;;
   test)
     if [[ -n "${FAKE_TEST_SLEEP:-}" ]]; then
+      # Signal the hook from inside the job, as early as the job can run.
+      if [[ -n "${FAKE_TEST_SIGNAL_PARENT:-}" ]]; then
+        sleep "$FAKE_TEST_SLEEP" >/dev/null 2>&1 &
+        echo $! >"$FAKE_SLEEP_PID_FILE"
+        kill -TERM "$PPID"
+        wait $!
+        exit 0
+      fi
       # A child process, so the timeout test can check that it was killed too.
       # Its output goes to /dev/null: a survivor holding the test's output pipe
       # open would make the test wait for it to exit, hiding the leak.
@@ -358,6 +366,9 @@ commit_msg_env "editor: rejects a commented-out conventional subject" fail 'Conv
 commit_msg_env "-m: checks a # line, which git keeps, as the subject" fail 'Got:      # heading' GIT_EDITOR=: \
   "# heading" "" "feat: add thing"
 printf '%s\n' "# heading" "" "feat: add thing" >"$MSG"
+hook_expect "commit.cleanup=scissors keeps # lines, so checks them as the subject" fail 'Got:      # heading' \
+  GIT_EDITOR=vi GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=commit.cleanup GIT_CONFIG_VALUE_0=scissors \
+  bash "$ROOT/.githooks/commit-msg" "$MSG"
 hook_expect "commit.cleanup=strip drops # lines even without an editor" pass '' \
   GIT_EDITOR=: GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=commit.cleanup GIT_CONFIG_VALUE_0=strip \
   bash "$ROOT/.githooks/commit-msg" "$MSG"
@@ -443,7 +454,7 @@ fi
 # Run the hook in the background, signal it mid-run, then check its test child died.
 # exec makes $! the hook itself, whatever forks this bash version skips.
 rm -f "$HOOK_TMP/sleep.pid"
-(cd "$HOOK_TMP/repo" && exec env FAKE_TEST_SLEEP=60 FAKE_SLEEP_PID_FILE="$HOOK_TMP/sleep.pid" PATH="$FAKE_PATH" \
+(cd "$HOOK_TMP/repo" && exec env PRE_PUSH_TIMEOUT=297 FAKE_TEST_SLEEP=60 FAKE_SLEEP_PID_FILE="$HOOK_TMP/sleep.pid" PATH="$FAKE_PATH" \
   bash "$PRE_PUSH" >/dev/null 2>&1) &
 hook_pid=$!
 for _ in $(seq 50); do [[ -s "$HOOK_TMP/sleep.pid" ]] && break; sleep 0.1; done
@@ -457,6 +468,29 @@ elif kill -0 "$sleep_pid" 2>/dev/null; then
   fail "an interrupted push kills the test run (pid $sleep_pid survived)"
 else
   ok "an interrupted push kills the test run"
+fi
+# A signal the moment the test run starts still kills the run's children.
+rm -f "$HOOK_TMP/sleep.pid"
+hook_expect "a signal at test-run startup exits the push" fail '' \
+  PRE_PUSH_TIMEOUT=297 FAKE_TEST_SLEEP=60 FAKE_TEST_SIGNAL_PARENT=1 FAKE_SLEEP_PID_FILE="$HOOK_TMP/sleep.pid" \
+  PATH="$FAKE_PATH" bash "$PRE_PUSH"
+sleep_pid=$(cat "$HOOK_TMP/sleep.pid" 2>/dev/null || true)
+if [[ -n $sleep_pid ]] && kill -0 "$sleep_pid" 2>/dev/null; then
+  kill "$sleep_pid"
+  fail "a signal at test-run startup kills the run's children (pid $sleep_pid survived)"
+else
+  ok "a signal at test-run startup kills the run's children"
+fi
+# Both interrupt cases ran with a 297s timeout, so their watchers run
+# `sleep 297`. Anchor the pattern so it can't match another command line that
+# merely contains the text.
+# A killed process can take a moment to disappear, so allow up to 2s.
+for _ in $(seq 20); do pgrep -f '^sleep 297$' >/dev/null 2>&1 || break; sleep 0.1; done
+if pgrep -f '^sleep 297$' >/dev/null 2>&1; then
+  pkill -f '^sleep 297$' || true
+  fail "an interrupted push kills the timeout watcher too"
+else
+  ok "an interrupted push kills the timeout watcher too"
 fi
 hook_expect "passes when script tests and dart test pass" pass 'pre-push checks passed' PATH="$FAKE_PATH" bash "$PRE_PUSH"
 hook_expect "unsets git's hook variables before running dart" pass 'pre-push checks passed' \

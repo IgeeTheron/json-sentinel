@@ -29,11 +29,13 @@ timeout_secs="${PRE_PUSH_TIMEOUT:-300}"
 set -m
 
 # Ctrl-C reaches only the foreground group (git push and this hook), not the
-# test or watcher groups, so kill whichever of them has started before exiting.
-cmd_pid="" watcher_pid="" fired=""
+# test or watcher groups, so kill every group this hook has started before
+# exiting. Ask bash for its jobs rather than reading the PID variables: a
+# signal can arrive after a launch but before its PID is assigned.
+fired=""
 on_interrupt() {
-  if [[ -n "$cmd_pid" ]]; then kill -KILL -- "-$cmd_pid" 2>/dev/null || true; fi
-  if [[ -n "$watcher_pid" ]]; then kill -KILL -- "-$watcher_pid" 2>/dev/null || true; fi
+  local pid
+  for pid in $(jobs -p); do kill -KILL -- "-$pid" 2>/dev/null || true; done
   if [[ -n "$fired" ]]; then rm -f "$fired"; fi
   exit 130
 }
@@ -45,15 +47,16 @@ run_with_timeout() {
   trap on_interrupt INT TERM
   fired=$(mktemp -u)
   "$@" &
-  cmd_pid=$!
+  local cmd_pid=$!
+  # The watcher's output goes nowhere, so it can never hold git push's output open.
   (
     sleep "$secs"
     : >"$fired"
     kill -TERM -- "-$cmd_pid" 2>/dev/null
     sleep 5
     kill -KILL -- "-$cmd_pid" 2>/dev/null
-  ) &
-  watcher_pid=$!
+  ) >/dev/null 2>&1 &
+  local watcher_pid=$!
   local status=0
   wait "$cmd_pid" 2>/dev/null || status=$?
   if [[ -f "$fired" ]]; then
