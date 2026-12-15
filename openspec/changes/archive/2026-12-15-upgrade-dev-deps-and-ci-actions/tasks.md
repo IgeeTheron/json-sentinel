@@ -29,7 +29,7 @@
 ## 5. Integration checks
 
 - [x] 5.1 Run every local gate and confirm each exits 0: `dart format --set-exit-if-changed .`, `dart analyze --fatal-infos --fatal-warnings`, the tests (very_good_cli MCP `test` tool), `dart doc --dry-run`, `bash scripts/test_scripts.sh`, `bash scripts/publish.sh --dry-run`.
-- [ ] 5.2 After you approve pushing, push `ige-70` and open the PR. Confirm in its checks that the `ci` job (cache restore, the `--coverage-path` test step, the Codecov upload, the publish dry run) and the `sdk-floor` job both pass (`gh pr checks`). Confirm the Codecov PR comment shows coverage similar to `main`.
+- [x] 5.2 After you approve pushing, push `ige-70` and open the PR. Confirm in its checks that the `ci` job (cache restore, the `--coverage-path` test step, the Codecov upload, the publish dry run) and the `sdk-floor` job both pass (`gh pr checks`). Confirm the Codecov PR comment shows coverage similar to `main`.
 - [x] 5.3 Pre-merge docs check: run `dart doc --output <scratch dir>` locally and confirm it exits 0 and the output has no dotfiles (`find <dir> -name '.*'` prints nothing), so upload-pages-artifact v5 won't drop anything. The real Pages deployment can only run from `main` (environment branch policy) and is checked in the follow-up below.
 
 ## Workflow follow-up
