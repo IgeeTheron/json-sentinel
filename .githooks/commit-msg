@@ -16,16 +16,28 @@ set -euo pipefail
 
 msg_file="$1"
 
-if grep -qiE '^Co-authored-by:' "$msg_file"; then
+# Git also parses a trailer with spaces before the colon.
+if grep -qiE '^Co-authored-by[[:space:]]*:' "$msg_file"; then
   echo "❌ The commit message has a Co-authored-by trailer. This repo never"
   echo "   attributes co-authorship on commits. Remove these lines and commit again:"
-  grep -inE '^Co-authored-by:' "$msg_file" | sed 's/^/   /'
+  grep -inE '^Co-authored-by[[:space:]]*:' "$msg_file" | sed 's/^/   /'
   exit 1
 fi
 
-# Git runs this hook before it strips comments and leading blank lines, so
-# strip them the same way (honouring core.commentChar) to find the real subject.
-subject=$(git stripspace --strip-comments <"$msg_file" | sed -n 1p)
+# Git runs this hook before it cleans up the message, so clean it the way
+# git will to check the subject git stores. With commit.cleanup unset, git
+# strips comments only when an editor was used; it runs hooks with
+# GIT_EDITOR=: when none was. A --cleanup flag can't be seen from here.
+case "$(git config --get commit.cleanup 2>/dev/null || echo default)" in
+  verbatim | whitespace) strip_comments=false ;;
+  strip | scissors) strip_comments=true ;;
+  *) if [[ "${GIT_EDITOR:-}" == ":" ]]; then strip_comments=false; else strip_comments=true; fi ;;
+esac
+if [[ "$strip_comments" == "true" ]]; then
+  subject=$(git stripspace --strip-comments <"$msg_file" | sed -n 1p)
+else
+  subject=$(git stripspace <"$msg_file" | sed -n 1p)
+fi
 
 # Git writes the subject of a merge commit itself. fixup!, squash! and amend!
 # subjects come from `git commit --fixup` and disappear in

@@ -27,13 +27,25 @@ timeout_secs="${PRE_PUSH_TIMEOUT:-300}"
 # its own process group (set -m) and kill the whole group when time runs out,
 # since killing only the top process leaves its children running.
 set -m
+
+# Ctrl-C reaches only the foreground group (git push and this hook), not the
+# test or watcher groups, so kill whichever of them has started before exiting.
+cmd_pid="" watcher_pid="" fired=""
+on_interrupt() {
+  if [[ -n "$cmd_pid" ]]; then kill -KILL -- "-$cmd_pid" 2>/dev/null || true; fi
+  if [[ -n "$watcher_pid" ]]; then kill -KILL -- "-$watcher_pid" 2>/dev/null || true; fi
+  if [[ -n "$fired" ]]; then rm -f "$fired"; fi
+  exit 130
+}
+
 run_with_timeout() {
   local secs=$1
   shift
-  local fired
+  # Installed before either launch, so an interrupt during startup is handled too.
+  trap on_interrupt INT TERM
   fired=$(mktemp -u)
   "$@" &
-  local cmd_pid=$!
+  cmd_pid=$!
   (
     sleep "$secs"
     : >"$fired"
@@ -41,11 +53,7 @@ run_with_timeout() {
     sleep 5
     kill -KILL -- "-$cmd_pid" 2>/dev/null
   ) &
-  local watcher_pid=$!
-  # Ctrl-C reaches only the foreground group (git push and this hook), not
-  # the test or watcher groups. Kill both before exiting, or they outlive the push.
-  # shellcheck disable=SC2064 # expand the PIDs now, while they are in scope
-  trap "kill -KILL -- -$cmd_pid -$watcher_pid 2>/dev/null; rm -f '$fired'; exit 130" INT TERM
+  watcher_pid=$!
   local status=0
   wait "$cmd_pid" 2>/dev/null || status=$?
   if [[ -f "$fired" ]]; then

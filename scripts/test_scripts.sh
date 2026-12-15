@@ -296,6 +296,12 @@ echo 'exit "${FAKE_SCRIPTS_EXIT:-0}"' >"$HOOK_TMP/repo/scripts/test_scripts.sh"
 chmod +x "$HOOK_TMP/bin/dart"
 
 FAKE_PATH="$HOOK_TMP/bin:$PATH"
+# A PATH with bash and git but no dart. /usr/bin won't do: Debian's dart
+# package installs /usr/bin/dart.
+mkdir -p "$HOOK_TMP/nodart"
+ln -s "$(command -v bash)" "$HOOK_TMP/nodart/bash"
+ln -s "$(command -v git)" "$HOOK_TMP/nodart/git"
+NO_DART_PATH="$HOOK_TMP/nodart"
 MSG="$HOOK_TMP/msg"
 SIGN_OK=(GIT_CONFIG_COUNT=4
   GIT_CONFIG_KEY_0=commit.gpgsign GIT_CONFIG_VALUE_0=true
@@ -334,8 +340,27 @@ commit_msg "accepts a ticket as the scope" pass '' "ci(IGE-70): pin actions to c
 commit_msg "accepts a breaking-change marker" pass '' "feat!: drop Dart 3.10"
 commit_msg "accepts a --fixup subject" pass '' "fixup! ci(IGE-70): pin actions"
 commit_msg "accepts git's merge subject" pass '' "Merge branch 'main' into ige-70"
-commit_msg "reads the subject after comments and blank lines" pass '' "# Please enter the commit message" "" "docs: explain hooks"
-commit_msg "rejects a commented-out conventional subject" fail 'Conventional Commits' "# docs: explain hooks" "IGE-70: explain hooks"
+commit_msg "rejects a trailer with a space before the colon" fail 'Co-authored-by trailer' \
+  "feat: add strict mode" "" "Co-authored-by : Someone <someone@example.com>"
+
+# commit_msg_env <description> <pass|fail> <regex> <env assignment> <message lines...>
+commit_msg_env() {
+  local desc=$1 want=$2 pattern=$3 env_var=$4
+  shift 4
+  printf '%s\n' "$@" >"$MSG"
+  hook_expect "$desc" "$want" "$pattern" "$env_var" bash "$ROOT/.githooks/commit-msg" "$MSG"
+}
+# Git runs hooks with GIT_EDITOR=: when no editor was used (-m, -F).
+commit_msg_env "editor: reads the subject after comments and blank lines" pass '' GIT_EDITOR=vi \
+  "# Please enter the commit message" "" "docs: explain hooks"
+commit_msg_env "editor: rejects a commented-out conventional subject" fail 'Conventional Commits' GIT_EDITOR=vi \
+  "# docs: explain hooks" "IGE-70: explain hooks"
+commit_msg_env "-m: checks a # line, which git keeps, as the subject" fail 'Got:      # heading' GIT_EDITOR=: \
+  "# heading" "" "feat: add thing"
+printf '%s\n' "# heading" "" "feat: add thing" >"$MSG"
+hook_expect "commit.cleanup=strip drops # lines even without an editor" pass '' \
+  GIT_EDITOR=: GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=commit.cleanup GIT_CONFIG_VALUE_0=strip \
+  bash "$ROOT/.githooks/commit-msg" "$MSG"
 commit_msg "accepts the trailer named mid-line in the body" pass '' "docs: explain hooks" "" "Never add a Co-authored-by: line."
 commit_msg "rejects a ticket-prefixed subject" fail 'Conventional Commits' "IGE-70: upgrade CI actions"
 commit_msg "rejects a revert subject" fail 'Conventional Commits' 'Revert "feat: add strict mode"'
@@ -373,8 +398,19 @@ hook_expect "x509 uses gpg.x509.program, not gpg.program" fail "/nonexistent/gpg
   GIT_CONFIG_VALUE_1=FAKEKEY GIT_CONFIG_KEY_2=gpg.format GIT_CONFIG_VALUE_2=x509 GIT_CONFIG_KEY_3=gpg.program \
   GIT_CONFIG_VALUE_3=true GIT_CONFIG_KEY_4=gpg.x509.program GIT_CONFIG_VALUE_4=/nonexistent/gpgsm \
   PATH="$FAKE_PATH" bash "$PRE_COMMIT"
+# Git uses whichever OpenPGP program alias comes last in config order.
+hook_expect "uses the later alias: gpg.program after gpg.openpgp.program" pass '' \
+  GIT_CONFIG_COUNT=4 GIT_CONFIG_KEY_0=commit.gpgsign GIT_CONFIG_VALUE_0=true \
+  GIT_CONFIG_KEY_1=gpg.openpgp.program GIT_CONFIG_VALUE_1=/nonexistent/old-gpg \
+  GIT_CONFIG_KEY_2=gpg.program GIT_CONFIG_VALUE_2=true GIT_CONFIG_KEY_3=user.signingkey GIT_CONFIG_VALUE_3=FAKEKEY \
+  PATH="$FAKE_PATH" bash "$PRE_COMMIT"
+hook_expect "uses the later alias: gpg.openpgp.program after gpg.program" fail "/nonexistent/new-gpg' \(gpg.format=openpgp\)" \
+  GIT_CONFIG_COUNT=3 GIT_CONFIG_KEY_0=commit.gpgsign GIT_CONFIG_VALUE_0=true \
+  GIT_CONFIG_KEY_1=gpg.program GIT_CONFIG_VALUE_1=true \
+  GIT_CONFIG_KEY_2=gpg.openpgp.program GIT_CONFIG_VALUE_2=/nonexistent/new-gpg \
+  PATH="$FAKE_PATH" bash "$PRE_COMMIT"
 hook_expect "blocks when dart is not on PATH" fail "'dart' is not on PATH" \
-  "${SIGN_OK[@]}" PATH=/usr/bin:/bin bash "$PRE_COMMIT"
+  "${SIGN_OK[@]}" PATH="$NO_DART_PATH" bash "$PRE_COMMIT"
 hook_expect "blocks on a dart format failure" fail 'dart format found' \
   "${SIGN_OK[@]}" FAKE_FORMAT_EXIT=1 PATH="$FAKE_PATH" bash "$PRE_COMMIT"
 hook_expect "blocks on a dart analyze failure" fail 'dart analyze found' \
@@ -389,7 +425,7 @@ echo "▶ .githooks/pre-push"
 
 PRE_PUSH="$ROOT/.githooks/pre-push"
 
-hook_expect "blocks when dart is not on PATH" fail "'dart' is not on PATH" PATH=/usr/bin:/bin bash "$PRE_PUSH"
+hook_expect "blocks when dart is not on PATH" fail "'dart' is not on PATH" PATH="$NO_DART_PATH" bash "$PRE_PUSH"
 hook_expect "blocks on a script test failure" fail 'test_scripts.sh found failures' \
   FAKE_SCRIPTS_EXIT=1 PATH="$FAKE_PATH" bash "$PRE_PUSH"
 hook_expect "blocks on a dart test failure" fail 'dart test failed' FAKE_TEST_EXIT=1 PATH="$FAKE_PATH" bash "$PRE_PUSH"

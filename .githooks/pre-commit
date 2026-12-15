@@ -36,12 +36,16 @@ if [[ "$sign_format" == "ssh" ]] &&
   exit 1
 fi
 
-# Each format has its own program setting. gpg.program is a legacy alias for
-# gpg.openpgp.program only, so it must not apply to x509 or ssh.
+# Each format has its own program setting. gpg.program is an alias for
+# gpg.openpgp.program only, so it must not apply to x509 or ssh. Between the
+# two aliases git uses whichever comes last in config order.
 case "$sign_format" in
   ssh)  sign_program=$(git config --get gpg.ssh.program 2>/dev/null || echo ssh-keygen) ;;
   x509) sign_program=$(git config --get gpg.x509.program 2>/dev/null || echo gpgsm) ;;
-  *)    sign_program=$(git config --get gpg.openpgp.program 2>/dev/null || git config --get gpg.program 2>/dev/null || echo gpg) ;;
+  *)
+    sign_program=gpg
+    while read -r _ value; do sign_program=$value; done < <(git config --get-regexp '^gpg\.(openpgp\.)?program$' 2>/dev/null || true)
+    ;;
 esac
 if ! command -v "$sign_program" >/dev/null 2>&1; then
   echo "❌ Signing program '$sign_program' (gpg.format=$sign_format) is not on PATH."
