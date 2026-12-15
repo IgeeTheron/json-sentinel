@@ -292,8 +292,23 @@ case "${1:-}" in
       # Its output goes to /dev/null: a survivor holding the test's output pipe
       # open would make the test wait for it to exit, hiding the leak.
       sleep "$FAKE_TEST_SLEEP" >/dev/null 2>&1 &
-      echo $! >"$FAKE_SLEEP_PID_FILE"
-      wait $!
+      sleep_pid=$!
+      # Record the hook's timeout watcher: the hook's other child, which is
+      # its own process group leader. Done before writing the sleep PID,
+      # because the test signals the hook as soon as that file appears.
+      if [[ -n "${FAKE_WATCHER_PGID_FILE:-}" ]]; then
+        for _ in $(seq 50); do
+          for pid in $(pgrep -P "$PPID"); do
+            if [[ $pid != "$$" ]]; then
+              ps -o pgid= -p "$pid" | tr -d ' ' >"$FAKE_WATCHER_PGID_FILE"
+              break 2
+            fi
+          done
+          sleep 0.1
+        done
+      fi
+      echo "$sleep_pid" >"$FAKE_SLEEP_PID_FILE"
+      wait "$sleep_pid"
     fi
     exit "${FAKE_TEST_EXIT:-0}" ;;
 esac
@@ -435,8 +450,6 @@ echo ""
 echo "▶ .githooks/pre-push"
 
 PRE_PUSH="$ROOT/.githooks/pre-push"
-# Timeout for the interrupt cases, unique to this run (see the watcher check below).
-WATCH_SECS=$((100000 + $$))
 
 hook_expect "blocks when dart is not on PATH" fail "'dart' is not on PATH" PATH="$NO_DART_PATH" bash "$PRE_PUSH"
 hook_expect "blocks on a script test failure" fail 'test_scripts.sh found failures' \
@@ -455,9 +468,9 @@ else
 fi
 # Run the hook in the background, signal it mid-run, then check its test child died.
 # exec makes $! the hook itself, whatever forks this bash version skips.
-rm -f "$HOOK_TMP/sleep.pid"
-(cd "$HOOK_TMP/repo" && exec env PRE_PUSH_TIMEOUT="$WATCH_SECS" FAKE_TEST_SLEEP=60 FAKE_SLEEP_PID_FILE="$HOOK_TMP/sleep.pid" PATH="$FAKE_PATH" \
-  bash "$PRE_PUSH" >/dev/null 2>&1) &
+rm -f "$HOOK_TMP/sleep.pid" "$HOOK_TMP/watcher.pgid"
+(cd "$HOOK_TMP/repo" && exec env FAKE_TEST_SLEEP=60 FAKE_SLEEP_PID_FILE="$HOOK_TMP/sleep.pid" \
+  FAKE_WATCHER_PGID_FILE="$HOOK_TMP/watcher.pgid" PATH="$FAKE_PATH" bash "$PRE_PUSH" >/dev/null 2>&1) &
 hook_pid=$!
 for _ in $(seq 50); do [[ -s "$HOOK_TMP/sleep.pid" ]] && break; sleep 0.1; done
 kill -TERM "$hook_pid" 2>/dev/null || true
@@ -471,28 +484,30 @@ elif kill -0 "$sleep_pid" 2>/dev/null; then
 else
   ok "an interrupted push kills the test run"
 fi
+# Check only the process group the fake recorded for this run's watcher.
+# A killed process can take a moment to disappear, so allow up to 2s.
+watcher_pgid=$(cat "$HOOK_TMP/watcher.pgid" 2>/dev/null || true)
+if [[ -z $watcher_pgid ]]; then
+  fail "an interrupted push kills the timeout watcher too (the watcher was never seen)"
+else
+  for _ in $(seq 20); do pgrep -g "$watcher_pgid" >/dev/null 2>&1 || break; sleep 0.1; done
+  if pgrep -g "$watcher_pgid" >/dev/null 2>&1; then
+    kill -KILL -- "-$watcher_pgid" 2>/dev/null || true
+    fail "an interrupted push kills the timeout watcher too (group $watcher_pgid survived)"
+  else
+    ok "an interrupted push kills the timeout watcher too"
+  fi
+fi
 # A signal the moment the test run starts still kills the run's children.
 rm -f "$HOOK_TMP/sleep.pid"
 hook_expect "a signal at test-run startup exits the push" fail '' \
-  PRE_PUSH_TIMEOUT="$WATCH_SECS" FAKE_TEST_SLEEP=60 FAKE_TEST_SIGNAL_PARENT=1 FAKE_SLEEP_PID_FILE="$HOOK_TMP/sleep.pid" \
-  PATH="$FAKE_PATH" bash "$PRE_PUSH"
+  FAKE_TEST_SLEEP=60 FAKE_TEST_SIGNAL_PARENT=1 FAKE_SLEEP_PID_FILE="$HOOK_TMP/sleep.pid" PATH="$FAKE_PATH" bash "$PRE_PUSH"
 sleep_pid=$(cat "$HOOK_TMP/sleep.pid" 2>/dev/null || true)
 if [[ -n $sleep_pid ]] && kill -0 "$sleep_pid" 2>/dev/null; then
   kill "$sleep_pid"
   fail "a signal at test-run startup kills the run's children (pid $sleep_pid survived)"
 else
   ok "a signal at test-run startup kills the run's children"
-fi
-# Both interrupt cases ran with WATCH_SECS as the timeout, so their watchers
-# run `sleep $WATCH_SECS`. The number is unique to this run, so the anchored
-# pattern can't match another run's watcher or an unrelated process.
-# A killed process can take a moment to disappear, so allow up to 2s.
-for _ in $(seq 20); do pgrep -f "^sleep $WATCH_SECS\$" >/dev/null 2>&1 || break; sleep 0.1; done
-if pgrep -f "^sleep $WATCH_SECS\$" >/dev/null 2>&1; then
-  pkill -f "^sleep $WATCH_SECS\$" || true
-  fail "an interrupted push kills the timeout watcher too"
-else
-  ok "an interrupted push kills the timeout watcher too"
 fi
 hook_expect "passes when script tests and dart test pass" pass 'pre-push checks passed' PATH="$FAKE_PATH" bash "$PRE_PUSH"
 hook_expect "unsets git's hook variables before running dart" pass 'pre-push checks passed' \
