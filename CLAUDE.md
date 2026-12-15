@@ -56,6 +56,7 @@ Pure Dart package, zero runtime dependencies. Four source files under `lib/src/`
 ## Code Style
 
 - Line length: **150 characters** (`formatter: page_width: 150` in `analysis_options.yaml`)
+- **Minimum SDK is Dart 3.11** (`sdk: ^3.11.0`), so `dart format` uses the tall style. `formatter: trailing_commas: preserve` keeps hand-written trailing commas as split points, consistent with `require_trailing_commas`.
 - **Package imports only** — `always_use_package_imports` is enforced; use `package:json_sentinel/...` not relative paths
 - Trailing commas required on multi-line parameter lists (`require_trailing_commas`)
 - **`// region Name` / `// endregion`** blocks are the project-wide structural convention — used in all `test/src/` files and in `example/json_sentinel_example.dart`
@@ -69,7 +70,10 @@ Pure Dart package, zero runtime dependencies. Four source files under `lib/src/`
 
 Three GitHub Actions workflows in `.github/workflows/`:
 
-- **`ci.yml`** — runs on every PR and push to `main`. Steps in order: format check → analyze → `dart doc --dry-run` → tests with coverage collection → Codecov upload → `dart pub publish --dry-run`. Failing tests appear as inline annotations in the PR diff (`--reporter=github`). `dart pub publish --dry-run` exits 65 on any warning — zero warnings is enforced.
+- **`ci.yml`** — runs on every PR and push to `main`. Two jobs:
+  - `ci`, on Dart `stable`. Steps in order: format check → analyze → `dart doc --dry-run` → tests with coverage (`dart test --coverage-path=coverage/lcov.info`, which writes LCOV directly) → Codecov upload → `dart pub publish --dry-run`. Failing tests appear as inline annotations in the PR diff (`--reporter=github`). `dart pub publish --dry-run` exits 65 on any warning, so zero warnings is enforced.
+  - `sdk-floor`, which runs analyze and the tests on Dart 3.11.0, the declared minimum SDK. If you raise the SDK floor in `pubspec.yaml`, update this job's `sdk:` to match.
+- **Action pinning** — every third-party action is pinned to a full commit SHA with a `# vX.Y.Z` comment, and Dependabot (`.github/dependabot.yml`) updates both. The only exception is the reusable `dart-lang/setup-dart/.github/workflows/publish.yml@v1`, which stays on its tag. Every `actions/checkout` sets `persist-credentials: false`, and every job sets `timeout-minutes`.
 - **`publish.yml`** — triggered by a `v[0-9]+.[0-9]+.[0-9]+` tag: runs a lighter CI job (format + analyze + test, no coverage or doc steps), then publishes via the official `dart-lang/setup-dart/.github/workflows/publish.yml@v1` reusable workflow using OIDC (no long-lived secret). Requires one-time setup on `pub.dev/packages/json_sentinel/admin` — enable automated publishing, set repo to `IgeeTheron/json-sentinel`, tag pattern `v{{version}}`.
 - **`docs.yml`** — runs on push to `main` and `workflow_dispatch`. Generates the API reference via `dart doc --output doc/api` and deploys to GitHub Pages at `https://igeetheron.github.io/json-sentinel/`. Never cancels in-progress deployments (`cancel-in-progress: false`). The `doc/` output directory is gitignored.
 

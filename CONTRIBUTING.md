@@ -4,7 +4,7 @@ Thanks for considering a contribution to `json_sentinel`.
 
 ## Prerequisites
 
-- Dart SDK ≥ 3.0.0
+- Dart SDK ≥ 3.11.0
 
 ## Before you start
 
