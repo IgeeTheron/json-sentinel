@@ -36,4 +36,4 @@
 
 - After merge, confirm that `docs.yml` deployed (`gh run list -w "Deploy docs" -L 1`, then open the docs site), and that the Codecov upload on `main` succeeded. Then archive this change.
 - Tick section 7 of IGE-70 in Linear.
-- The next json_sentinel release is a minor version bump because of the SDK floor (handled by the release tickets, not this change).
+- The next json_sentinel release can be 0.4.1 (design.md, Decision 3). The release tickets handle that, not this change.

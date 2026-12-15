@@ -69,7 +69,7 @@ See proposal.md for the motivation. Current state:
 - `^3.11.0` is written in caret form to match the dependency style. It means `>=3.11.0 <4.0.0`.
 - CI gets a second job, `sdk-floor`, that runs `dart pub get`, `dart analyze --fatal-infos --fatal-warnings` and `dart test` on `sdk: 3.11.0`. The existing `ci` job keeps format, docs, coverage and the publish dry run on `stable`. Those don't need repeating per SDK, and keeping the `ci` job name unchanged keeps the check history.
 - *Alternative: a matrix on the existing job.* Rejected. It would duplicate the coverage upload and the publish dry run, and it changes the check name to `ci (stable)`.
-- **SemVer:** raising the floor before 1.0 is allowed in a minor release. Pub resolves older SDKs to 0.4.x. It's listed under `Changed` in the CHANGELOG, and the next release should be a minor bump.
+- **SemVer.** Below 1.0, Dart reserves the middle number for breaking API changes. Raising the SDK floor breaks no one, because pub resolves older SDKs to 0.4.x, so the next release can be 0.4.1 (or 0.5.0 if it ships new features). The CHANGELOG lists it under `Changed`.
 
 ### 4. Keep the trailing-comma convention with `formatter: trailing_commas: preserve`
 
@@ -122,5 +122,5 @@ See proposal.md for the motivation. Current state:
 1. Make the changes on `ige-70`, run every local gate, then push and open a PR that links IGE-70.
 2. Merge once both CI jobs are green.
 3. On `main`, confirm the `docs.yml` deployment and the Codecov upload.
-4. The next json_sentinel release is a minor bump because of the SDK floor.
+4. The next json_sentinel release can be 0.4.1; the SDK floor alone doesn't need a minor bump (see Decision 3).
 5. Rollback: revert the merge commit. No data or persisted state changes.

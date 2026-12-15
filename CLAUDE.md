@@ -73,9 +73,14 @@ Three GitHub Actions workflows in `.github/workflows/`:
 - **`ci.yml`** — runs on every PR and push to `main`. Two jobs:
   - `ci`, on Dart `stable`. Steps in order: format check → analyze → `dart doc --dry-run` → tests with coverage (`dart test --coverage-path=coverage/lcov.info`, which writes LCOV directly) → Codecov upload → `dart pub publish --dry-run`. Failing tests appear as inline annotations in the PR diff (`--reporter=github`). `dart pub publish --dry-run` exits 65 on any warning, so zero warnings is enforced.
   - `sdk-floor`, which runs analyze and the tests on Dart 3.11.0, the declared minimum SDK. If you raise the SDK floor in `pubspec.yaml`, update this job's `sdk:` to match.
-- **Action pinning** — every third-party action is pinned to a full commit SHA with a `# vX.Y.Z` comment, and Dependabot (`.github/dependabot.yml`) updates both. The only exception is the reusable `dart-lang/setup-dart/.github/workflows/publish.yml@v1`, which stays on its tag. Every `actions/checkout` sets `persist-credentials: false`, and every job sets `timeout-minutes`.
 - **`publish.yml`** — triggered by a `v[0-9]+.[0-9]+.[0-9]+` tag: runs a lighter CI job (format + analyze + test, no coverage or doc steps), then publishes via the official `dart-lang/setup-dart/.github/workflows/publish.yml@v1` reusable workflow using OIDC (no long-lived secret). Requires one-time setup on `pub.dev/packages/json_sentinel/admin` — enable automated publishing, set repo to `IgeeTheron/json-sentinel`, tag pattern `v{{version}}`.
 - **`docs.yml`** — runs on push to `main` and `workflow_dispatch`. Generates the API reference via `dart doc --output doc/api` and deploys to GitHub Pages at `https://igeetheron.github.io/json-sentinel/`. Never cancels in-progress deployments (`cancel-in-progress: false`). The `doc/` output directory is gitignored.
+
+Conventions shared by all workflows:
+
+- **Action pinning.** Every third-party `uses:` names a full commit SHA followed by a `# vX.Y.Z` comment. The one exception is the reusable `dart-lang/setup-dart/.github/workflows/publish.yml@v1`, which stays on its tag. To bump an action by hand, resolve the tag to its commit (dereference annotated tags) and update the comment too.
+- **Hardening.** Every `actions/checkout` sets `persist-credentials: false`, and every job that runs steps sets `timeout-minutes`.
+- **Dependabot.** `.github/dependabot.yml` checks `github-actions` and `pub` monthly with a 7-day cooldown, and groups all action updates into one PR. The repo doesn't commit `pubspec.lock`, so pub uses `increase-if-necessary` and opens a PR only when a release needs a wider constraint, such as a new major.
 
 ## Changelog
 
