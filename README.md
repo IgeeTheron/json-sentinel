@@ -33,7 +33,7 @@ catching malformed API responses early with a single, readable log entry per fai
 
 ```yaml
 dependencies:
-  json_sentinel: ^0.4.1
+  json_sentinel: ^0.4.0
 ```
 
 Releases after 0.4.0 require Dart 3.11 or later. On Dart 3.0–3.10, pub resolves 0.4.x.
